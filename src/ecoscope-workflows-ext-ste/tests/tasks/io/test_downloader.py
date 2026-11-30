@@ -31,12 +31,7 @@ from unittest.mock import patch
 import pytest
 import requests
 
-from ecoscope_workflows_ext_ste.tasks.io._downloader import (
-    DownloadFile,
-    LocalFile,
-    fetch_and_persist_file,
-    get_file_path,
-)
+from ecoscope_workflows_ext_ste.tasks.io._downloader import fetch_and_persist_file
 
 URL = "https://example.com/path/to/urlname.docx?rlkey=abc&dl=1"
 
@@ -71,24 +66,6 @@ def _make_zip_download_file(zip_arcnames: list[str], content: bytes = b"hello"):
 # ============================================================================
 # DownloadFile / LocalFile models
 # ============================================================================
-
-
-class TestDownloadFileModel:
-    def test_stores_url(self):
-        model = DownloadFile(url="https://example.com/f.docx")
-        assert model.url == "https://example.com/f.docx"
-
-    def test_title_config(self):
-        assert DownloadFile.model_config.get("title") == "Download from URL"
-
-
-class TestLocalFileModel:
-    def test_stores_file_path(self):
-        model = LocalFile(file_path="/some/local/path.gpkg")
-        assert model.file_path == "/some/local/path.gpkg"
-
-    def test_title_config(self):
-        assert LocalFile.model_config.get("title") == "Use local file"
 
 
 # ============================================================================
@@ -345,43 +322,6 @@ class TestUnzipBookkeeping:
 # ============================================================================
 # get_file_path
 # ============================================================================
-
-
-class TestGetFilePath:
-    def test_none_input_method_returns_none(self):
-        assert get_file_path(input_method=None, output_path="/some/path") is None
-
-    def test_download_file_method_delegates_to_fetch_and_persist_file(self, tmp_path):
-        download_option = DownloadFile(url=URL)
-        with patch(
-            "ecoscope_workflows_ext_ste.tasks.io._downloader.fetch_and_persist_file",
-            return_value="/resolved/path.docx",
-        ) as mock_fetch:
-            result = get_file_path(input_method=download_option, output_path=str(tmp_path))
-
-        assert result == "/resolved/path.docx"
-        mock_fetch.assert_called_once_with(url=URL, output_path=str(tmp_path), unzip=False)
-
-    def test_local_file_method_resolves_real_file(self, data_dir):
-        local_option = LocalFile(file_path=str(data_dir / "kenyan_counties.gpkg"))
-
-        result = get_file_path(input_method=local_option, output_path="/unused")
-
-        assert result.endswith("kenyan_counties.gpkg")
-        assert os.path.exists(result)
-
-    def test_local_file_method_validates_existence(self, tmp_path):
-        missing = LocalFile(file_path=str(tmp_path / "does_not_exist.gpkg"))
-
-        with pytest.raises(FileNotFoundError):
-            get_file_path(input_method=missing, output_path="/unused")
-
-    def test_unsupported_input_method_raises_value_error(self, tmp_path):
-        class UnsupportedMethod:
-            pass
-
-        with pytest.raises(ValueError, match="Unsupported input method"):
-            get_file_path(input_method=UnsupportedMethod(), output_path=str(tmp_path))
 
 
 # ============================================================================

@@ -27,7 +27,6 @@ from ecoscope.platform.tasks.results._pydeck import (
 from ecoscope_workflows_ext_ste.tasks.spatial_operations._map_utils import (
     combine_deckgl_map_layers,
     compute_view_state_from_gdf,
-    envelope_gdf,
 )
 
 
@@ -151,56 +150,6 @@ class TestCombineDeckglMapLayersLegendCarrying:
         assert result == [static_layer, grouped_layer]
 
 
-class TestEnvelopeGdf:
-    def test_default_expansion_factor_is_1_5(self, aois_gdf):
-        default_result = envelope_gdf(aois_gdf)
-        explicit_result = envelope_gdf(aois_gdf, expansion_factor=1.5)
-        assert default_result.total_bounds == pytest.approx(explicit_result.total_bounds)
-
-    def test_returns_single_row_polygon_geodataframe(self, aois_gdf):
-        result = envelope_gdf(aois_gdf, expansion_factor=1.2)
-        assert len(result) == 1
-        assert result.geometry.iloc[0].geom_type == "Polygon"
-
-    def test_preserves_input_crs(self, aois_gdf):
-        result = envelope_gdf(aois_gdf, expansion_factor=1.2)
-        assert result.crs == aois_gdf.crs
-
-    def test_expansion_factor_1_matches_original_total_bounds(self, aois_gdf):
-        result = envelope_gdf(aois_gdf, expansion_factor=1.0)
-        assert result.total_bounds == pytest.approx(aois_gdf.total_bounds)
-
-    def test_expansion_factor_2_doubles_width_and_height(self, aois_gdf):
-        minx, miny, maxx, maxy = aois_gdf.total_bounds
-        orig_width, orig_height = maxx - minx, maxy - miny
-
-        result = envelope_gdf(aois_gdf, expansion_factor=2.0)
-        rminx, rminy, rmaxx, rmaxy = result.total_bounds
-
-        assert (rmaxx - rminx) == pytest.approx(orig_width * 2.0)
-        assert (rmaxy - rminy) == pytest.approx(orig_height * 2.0)
-
-    def test_expansion_is_centered_on_original_bbox_center(self, aois_gdf):
-        minx, miny, maxx, maxy = aois_gdf.total_bounds
-        center_x, center_y = (minx + maxx) / 2, (miny + maxy) / 2
-
-        result = envelope_gdf(aois_gdf, expansion_factor=1.75)
-        rminx, rminy, rmaxx, rmaxy = result.total_bounds
-        assert (rminx + rmaxx) / 2 == pytest.approx(center_x)
-        assert (rminy + rmaxy) / 2 == pytest.approx(center_y)
-
-    @pytest.mark.parametrize("bad_factor", [0, -1, -0.5])
-    def test_non_positive_expansion_factor_raises(self, aois_gdf, bad_factor):
-        with pytest.raises(ValueError, match="expansion_factor must be greater than 0"):
-            envelope_gdf(aois_gdf, expansion_factor=bad_factor)
-
-    def test_single_polygon_input(self, kenya_pa_gdf):
-        single = kenya_pa_gdf.iloc[[0]]
-        result = envelope_gdf(single, expansion_factor=1.5)
-        assert len(result) == 1
-        assert result.crs == single.crs
-
-
 class TestComputeViewStateFromGdf:
     def test_returns_view_state_with_center_within_bounds(self, aois_gdf):
         result = compute_view_state_from_gdf(aois_gdf)
@@ -272,11 +221,3 @@ class TestComputeViewStateFromGdf:
         assert no_crs.crs is None
         with pytest.raises(ValueError, match="Cannot transform naive geometries"):
             compute_view_state_from_gdf(no_crs)
-
-
-@pytest.mark.parametrize("geometries", [[], [None, None]])
-def test_envelope_gdf_without_geometries_returns_empty(geometries):
-    """No geometry to bound: return an empty frame (downstream steps skip) instead of crashing."""
-    result = envelope_gdf(gpd.GeoDataFrame(geometry=geometries, crs="EPSG:4326"))
-    assert result.empty
-    assert result.crs == "EPSG:4326"

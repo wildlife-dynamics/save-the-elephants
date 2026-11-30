@@ -227,8 +227,3 @@ def safe_string(
     safe = re.sub(r"[^\w\s-]", "", value)
     safe = re.sub(r"\s+", "_", safe)
     return safe.lower().strip("_")
-
-
-@register()
-def round_off_values(value: float, dp: int) -> float:
-    return round(value, dp)

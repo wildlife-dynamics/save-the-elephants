@@ -12,7 +12,6 @@ below (see `test_mutates_input_df_in_place` in each class) and reported as a
 suspected footgun rather than "fixed" here.
 """
 
-import numpy as np
 import pandas as pd
 import pytest
 
@@ -21,7 +20,6 @@ from ecoscope_workflows_ext_ste.tasks.transformation._tabular import (
     add_new_column,
     column_first_unique_value,
     convert_columns_to_string,
-    round_off_values,
     safe_string,
     subset_columns,
 )
@@ -279,49 +277,3 @@ class TestSafeString:
 
     def test_preserves_unicode_word_characters(self):
         assert safe_string("Café Résumé") == "café_résumé"
-
-
-class TestRoundOffValues:
-    def test_round_to_zero_decimals(self):
-        result = round_off_values(3.7, 0)
-        assert result == 4.0
-        assert isinstance(result, float)
-
-    def test_round_to_one_decimal(self):
-        assert round_off_values(3.14159, 1) == 3.1
-
-    def test_round_to_two_decimals(self):
-        assert round_off_values(3.14159, 2) == 3.14
-
-    def test_round_to_five_decimals(self):
-        assert round_off_values(3.14159265359, 5) == 3.14159
-
-    def test_round_negative_number(self):
-        assert round_off_values(-3.14159, 2) == -3.14
-
-    def test_round_zero(self):
-        assert round_off_values(0.0, 2) == 0.0
-
-    def test_round_already_rounded(self):
-        assert round_off_values(5.5, 1) == 5.5
-
-    def test_round_integer_as_float(self):
-        assert round_off_values(42.0, 2) == 42.0
-
-    def test_round_half_to_even_banker_rounding(self):
-        assert round_off_values(2.5, 0) == 2.0
-        assert round_off_values(3.5, 0) == 4.0
-
-    def test_round_very_small_number(self):
-        assert round_off_values(0.000123456, 6) == 0.000123
-
-    def test_round_very_large_number(self):
-        assert round_off_values(123456789.987654321, 2) == 123456789.99
-
-    def test_round_with_negative_decimal_places(self):
-        assert round_off_values(12345.67, -1) == 12350.0
-        assert round_off_values(12345.67, -2) == 12300.0
-
-    def test_round_nan_returns_nan(self):
-        result = round_off_values(float("nan"), 2)
-        assert np.isnan(result)

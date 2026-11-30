@@ -39,7 +39,6 @@ from ecoscope_workflows_ext_ste.tasks.filter._time import (
     PresetPreviousPeriod,
     create_date_offset,
     flexible_previous_period,
-    get_duration,
     previous_period,
     shift_period,
 )
@@ -187,54 +186,6 @@ class TestPreviousPeriod:
         result = previous_period(tr, offset)
         assert result.until == tr.since
         assert (result.until - result.since).days == 10
-
-
-class TestGetDuration:
-    @pytest.mark.parametrize(
-        "unit, expected",
-        [
-            ("seconds", 2678400.0),
-            ("minutes", 44640.0),
-            ("hours", 744.0),
-            ("days", 31.0),
-            ("weeks", 31.0 * 86400 / 604800),
-        ],
-    )
-    def test_fixed_length_units_are_exact_ratios_of_total_seconds(self, unit, expected):
-        tr = make_time_range(datetime(2024, 1, 1), datetime(2024, 2, 1))
-        assert get_duration(tr, unit) == pytest.approx(expected)
-
-    def test_whole_month_duration_is_exactly_one(self):
-        tr = make_time_range(datetime(2024, 1, 1), datetime(2024, 2, 1))
-        assert get_duration(tr, "months") == pytest.approx(1.0)
-
-    def test_whole_year_duration_is_exactly_one(self):
-        tr = make_time_range(datetime(2023, 1, 1), datetime(2024, 1, 1))
-        assert get_duration(tr, "years") == pytest.approx(1.0)
-
-    def test_partial_month_duration_uses_actual_length_of_the_partial_unit(self):
-        # Jan 1 -> Jan 16 is a partial month measured against January's 31 days.
-        tr = make_time_range(datetime(2024, 1, 1), datetime(2024, 1, 16))
-        assert get_duration(tr, "months") == pytest.approx(15 / 31)
-
-    def test_default_time_unit_is_months(self):
-        tr = make_time_range(datetime(2024, 1, 1), datetime(2024, 2, 1))
-        assert get_duration(tr) == get_duration(tr, "months")
-
-    def test_reversed_range_yields_negative_duration(self):
-        tr = make_time_range(datetime(2024, 2, 1), datetime(2024, 1, 1))
-        assert get_duration(tr, "days") == pytest.approx(-31.0)
-
-    def test_invalid_time_unit_raises_value_error(self):
-        tr = make_time_range(datetime(2024, 1, 1), datetime(2024, 2, 1))
-        with pytest.raises(ValueError, match="invalid time_unit"):
-            get_duration(tr, "fortnights")
-
-    def test_zero_length_range_is_zero_in_every_unit(self):
-        same = datetime(2024, 1, 1)
-        tr = make_time_range(same, same)
-        for unit in ("seconds", "minutes", "hours", "days", "weeks", "months", "years"):
-            assert get_duration(tr, unit) == pytest.approx(0.0)
 
 
 class TestFlexiblePreviousPeriodCustom:

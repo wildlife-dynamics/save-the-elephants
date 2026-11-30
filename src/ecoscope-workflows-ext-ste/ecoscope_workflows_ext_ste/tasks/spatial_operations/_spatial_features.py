@@ -3,18 +3,19 @@ from urllib.parse import urljoin, urlparse
 
 import pandas as pd
 import geopandas as gpd
-from wt_registry import register
 from typing import Annotated, Any, TypeAlias, cast
 from ecoscope.platform.annotations import (
     AdvancedField,
     AnyGeoDataFrame,
-    EmptyDataFrame,
 )
 from ecoscope.platform.connections import EarthRangerClient
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from typing_extensions import Self
-from .._log import count, log
+
+# get_featureset is in ext-custom (tasks/io/_spatial_features.py). The queries
+# below use it, and ext-mep still imports it from here.
+from ecoscope_workflows_ext_custom.tasks.io._spatial_features import get_featureset
 
 RGBA: TypeAlias = list[int]  # [R, G, B, A]
 
@@ -287,27 +288,6 @@ def _featuresets_from_response(
     return response
 
 
-@register()
-def get_featureset(
-    client: EarthRangerClient,
-    featureset_id: Annotated[
-        str,
-        Field(description="Unique identifier of the featureset."),
-    ],
-) -> AnyGeoDataFrame | EmptyDataFrame:
-    """Retrieve all spatial features belonging to an EarthRanger featureset."""
-    response = client._get(f"featureset/{featureset_id}/")  # type: ignore[attr-defined]
-    if not isinstance(response, dict):
-        log("maps", f"featureset {featureset_id}: EarthRanger returned no data")
-        return cast(EmptyDataFrame, pd.DataFrame())
-    if not (features := response.get("features", [])):
-        log("maps", f"featureset {featureset_id}: it has no features")
-        return cast(EmptyDataFrame, pd.DataFrame())
-    gdf = gpd.GeoDataFrame.from_features(features, crs="EPSG:4326")
-    log("maps", f"featureset {featureset_id}: {count(len(gdf), 'feature')}")
-    return cast(AnyGeoDataFrame, gdf)
-
-
 # --------------------------------------------------------------------------- #
 # Queries: each knows only how to LOAD a GeoDataFrame. Styling / grouping /    #
 # legends are owned by SpatialFeatureLayer so they can vary per layer.         #
@@ -395,92 +375,6 @@ EarthRangerQuery: TypeAlias = FeatureSetQuery | FeatureTypeQuery | FeatureIdQuer
 
 
 # --------------------------------------------------------------------------- #
-# Per-layer spec: one query + how to render it. A list of these = many layers. #
-# --------------------------------------------------------------------------- #
-class SpatialFeatureLayer(BaseModel):
-    """A single EarthRanger map layer: what to load and how to render it."""
-
-    model_config = ConfigDict(title="Spatial Feature Layer", str_strip_whitespace=True)
-    query: Annotated[
-        EarthRangerQuery,
-        Field(description="What to load from EarthRanger for this layer."),
-    ]
-    style: Annotated[
-        list[LayerStyle],
-        Field(
-            default=[],
-            max_length=1,
-            description="Optional: Override how EarthRanger spatial features are rendered on the map.",
-        ),
-    ] = []
-    group_by: Annotated[
-        str,
-        AdvancedField(
-            default="type_name",
-            description="Column used to group features in this layer's legend.",
-            json_schema_extra={
-                "oneOf": [
-                    {"const": "type_name", "title": "Feature Type"},
-                    {"const": "title", "title": "Feature Name"},
-                ]
-            },
-        ),
-    ] = "type_name"
-    legend_title: Annotated[
-        str,
-        AdvancedField(
-            default="",
-            description="Label shown in this layer's legend e.g. 'Park Boundary'.",
-        ),
-    ] = ""
-
-    def load(self, client: EarthRangerClient, server_url: str) -> AnyGeoDataFrame:
-        gdf = self.query.get(client)
-        if gdf.empty:
-            return cast(AnyGeoDataFrame, gdf)
-        style = self.style[0] if self.style else LayerStyle()
-        return _apply_geo_style(gdf, style, self.group_by, self.legend_title, server_url)
-
-
-# Tagged as IO (it calls EarthRanger), so mock-IO test runs use
-# get-spatial-features.example-return.json instead.
-@register(tags=["io"])
-def get_spatial_features(
-    client: EarthRangerClient,
-    layers: Annotated[
-        list[SpatialFeatureLayer] | SkipJsonSchema[None],
-        Field(
-            default=None,
-            description="One or more EarthRanger layers to load and style.",
-        ),
-    ] = None,
-) -> list[AnyGeoDataFrame]:
-    """Load one or more spatial-feature layers from EarthRanger and apply styling.
-
-    Returns one styled GeoDataFrame per requested layer (empty results skipped),
-    so downstream layer creation can render each as an independent map layer.
-    """
-    if not layers:
-        log("maps", "EarthRanger spatial features: no layers requested")
-        return []
-    server_url = getattr(client, "server", "").rstrip("/")
-    out: list[AnyGeoDataFrame] = []
-    for spec in layers:
-        spec = SpatialFeatureLayer.model_validate(spec)
-        styled = spec.load(client, server_url)
-        if styled.empty:
-            log("maps", "  EarthRanger layer: no features found, left out")
-            continue
-        log("maps", f"  EarthRanger layer: {count(len(styled), 'feature')}")
-        out.append(styled)
-    log(
-        "maps",
-        f"EarthRanger spatial features: {len(out)} of {count(len(layers), 'layer')} loaded",
-    )
-    return out
-
-
-# --------------------------------------------------------------------------- #
 # Local / custom files: same pattern — a list of file specs => many layers.    #
 # --------------------------------------------------------------------------- #
 class LocalSpatialLayer(BaseModel):
@@ -564,36 +458,6 @@ class LocalSpatialLayer(BaseModel):
                 title = str(chunk[self.split_by].iloc[0])
             out.append(_apply_geo_style(cast(AnyGeoDataFrame, chunk), style_obj, group_by, title))
         return out
-
-
-@register()
-def load_local_spatial_file(
-    files: Annotated[
-        list[LocalSpatialLayer] | SkipJsonSchema[None],
-        AdvancedField(
-            default=None,
-            description="One or more local geospatial files to load and style. Each file becomes its own map layer.",
-        ),
-    ] = None,
-) -> list[AnyGeoDataFrame]:
-    """Load one or more local geospatial files and apply styling.
-
-    Returns one styled GeoDataFrame per layer (per file, or per `split_by`
-    group within a file), so downstream layer creation renders each separately.
-    """
-    if not files:
-        log("maps", "local spatial files: none given")
-        return []
-    out: list[AnyGeoDataFrame] = []
-    for spec in files:
-        spec = LocalSpatialLayer.model_validate(spec)
-        out.extend(spec.load())
-    log(
-        "maps",
-        f"local spatial files: {count(len(out), 'layer')} from {count(len(files), 'file')}, "
-        f"{sum(len(gdf) for gdf in out):,} features",
-    )
-    return out
 
 
 def _coerce_rgba(value: Any, opacity: float | None = None) -> list[int] | None:

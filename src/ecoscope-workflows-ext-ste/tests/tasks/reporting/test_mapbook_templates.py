@@ -14,7 +14,7 @@ from docxtpl import DocxTemplate
 
 from ecoscope.platform.tasks.filter._filter import UTC_TIMEZONEINFO, TimeRange
 from ecoscope_workflows_ext_ste.tasks.io._package_files import load_mapbook_file
-from ecoscope_workflows_ext_ste.tasks.reporting._cover_context import create_context_page, prepare_cover_metadata
+from ecoscope_workflows_ext_custom.tasks.results._context_page import create_context_page, prepare_cover_metadata
 from ecoscope_workflows_ext_ste.tasks.reporting._merge_documents import merge_docx_documents
 
 
