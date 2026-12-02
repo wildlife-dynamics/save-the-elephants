@@ -8,42 +8,11 @@ from pydantic import Field
 from wt_registry import register
 from urllib.parse import urlparse
 from ecoscope.io import download_file
-from typing_extensions import TypeAlias
-from pydantic import BaseModel, ConfigDict
-from pydantic.json_schema import SkipJsonSchema
 from wt_task.skip import SkipSentinel
-from ._path_utils import get_local_file_path
-from typing import Annotated, Union, Optional
+from typing import Annotated, Optional
 from ecoscope_workflows_ext_custom.storage import is_gcs, normalize_uri, write_file
 from ecoscope_workflows_ext_custom.tasks.io._path_utils import remove_file_scheme
 from .._log import log
-
-
-class DownloadFile(BaseModel):
-    model_config = ConfigDict(title="Download from URL")
-
-    url: Annotated[
-        str,
-        Field(
-            title="URL",
-            description="URL to download a file",
-        ),
-    ]
-
-
-class LocalFile(BaseModel):
-    model_config = ConfigDict(title="Use local file")
-
-    file_path: Annotated[
-        str,
-        Field(
-            title="Local file path",
-            description="Path to a local file",
-        ),
-    ]
-
-
-SelectPath: TypeAlias = Union[DownloadFile, LocalFile]
 
 
 @register()
@@ -195,31 +164,3 @@ def _fetch_and_persist_local(
             raise FileNotFoundError(f"Download failed — {persisted_path}. Parent dir missing: {parent}")
     log("files", f"download: saved to {persisted_path}")
     return persisted_path
-
-
-@register()
-def get_file_path(
-    input_method: Annotated[
-        Union[DownloadFile, LocalFile, SkipJsonSchema[None]],
-        Field(description="How to obtain the file: download from a URL or use a local file path"),
-    ] = None,
-    output_path: str = "",
-) -> Optional[str]:
-    """
-    Get file path based on selected input method.
-    Returns the path to the (possibly extracted) file/directory ready for use,
-    or None if no input method was provided.
-    """
-    if input_method is None:
-        log("files", "file input: none provided")
-        return None
-    elif isinstance(input_method, DownloadFile):
-        return fetch_and_persist_file(
-            url=input_method.url,
-            output_path=output_path,
-            unzip=False,
-        )
-    elif isinstance(input_method, LocalFile):
-        return get_local_file_path(file_path=input_method.file_path)
-    else:
-        raise ValueError(f"Unsupported input method: {type(input_method)}")

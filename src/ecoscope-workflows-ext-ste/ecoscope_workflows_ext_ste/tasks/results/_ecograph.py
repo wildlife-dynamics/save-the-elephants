@@ -4,10 +4,8 @@ import pandas as pd
 from pydantic import Field
 from wt_registry import register
 from typing import Annotated, Literal, Optional
-from rasterio.io import MemoryFile  # type: ignore[import-untyped]
 from ecoscope.analysis.ecograph import (  # type: ignore[import-untyped]
     Ecograph,
-    get_feature_gdf,
 )
 from ecoscope.trajectory import Trajectory  # type: ignore[import-untyped]
 from ecoscope.platform.annotations import AdvancedField, AnyGeoDataFrame
@@ -202,105 +200,3 @@ def _build_ecograph(
         tortuosity_length=tortuosity_length,
     )
     return ecograph, provided[0]
-
-
-@register()
-def generate_ecograph_gdf(
-    gdf: Annotated[AnyGeoDataFrame, Field(description="GeoDataFrame with trajectory data.")],
-    movement_covariate: Annotated[
-        Optional[
-            Literal[
-                "dot_product",
-                "step_length",
-                "speed",
-                "sin_time",
-                "cos_time",
-                "tortuosity_1",
-                "tortuosity_2",
-            ]
-        ],
-        AdvancedField(
-            default=None,
-            description="Movement covariate to rasterize. Mutually exclusive with `network_metric`.",
-        ),
-    ] = None,
-    network_metric: Annotated[
-        Optional[Literal["weight", "betweenness", "degree", "collective_influence"]],
-        AdvancedField(
-            default=None,
-            description="Network metric to rasterize. Mutually exclusive with `movement_covariate`.",
-        ),
-    ] = None,
-    dist_col: Annotated[
-        str,
-        AdvancedField(default="dist_meters", description="Column name for step distance."),
-    ] = "dist_meters",
-    resolution: Annotated[
-        Optional[float],
-        AdvancedField(
-            default=None,
-            description="Raster resolution. If None, uses `step_length` or the mean of `dist_col`.",
-        ),
-    ] = None,
-    radius: Annotated[
-        int,
-        AdvancedField(default=2, description="Radius for kernel smoothing."),
-    ] = 2,
-    cutoff: Annotated[
-        Optional[float],
-        AdvancedField(default=None, description="Cutoff distance for kernel."),
-    ] = None,
-    tortuosity_length: Annotated[
-        int,
-        AdvancedField(default=3, description="Length scale for tortuosity smoothing."),
-    ] = 3,
-    interpolation: Annotated[
-        Literal["mean", "min", "max", "median"],
-        AdvancedField(
-            default="mean",
-            description="Aggregation method when multiple values fall in a cell.",
-        ),
-    ] = "mean",
-    step_length: Annotated[
-        Optional[int],
-        AdvancedField(
-            default=2000,
-            gt=500,
-            lt=100000,
-            description="Mean step length, used as the resolution if `resolution` is None.",
-        ),
-    ] = 2000,
-) -> AnyGeoDataFrame:
-    """
-    Build an Ecograph from trajectory data and return one movement covariate
-    or network metric as a GeoDataFrame of raster-cell polygons.
-
-    Same inputs as `generate_ecograph_raster`, but the raster is written to
-    an in-memory GDAL file (/vsimem/) and read straight back with
-    `get_feature_gdf`, so nothing is written to local disk or cloud storage.
-    The result matches `raster_to_gdf(generate_ecograph_raster(...))`: a
-    `value` column and polygon geometry in the trajectory's UTM CRS.
-
-    Raises:
-        ValueError: For empty inputs, missing columns, non-positive
-            resolution, or violation of the mutual-exclusion rule.
-    """
-    ecograph, covariate = _build_ecograph(
-        gdf,
-        movement_covariate=movement_covariate,
-        network_metric=network_metric,
-        dist_col=dist_col,
-        resolution=resolution,
-        radius=radius,
-        cutoff=cutoff,
-        tortuosity_length=tortuosity_length,
-        step_length=step_length,
-    )
-    with MemoryFile() as mem:
-        ecograph.to_geotiff(covariate, mem.name, interpolation=interpolation)
-        result = get_feature_gdf(mem.name)
-    log(
-        "maps",
-        f"movement raster: '{covariate}' from {count(len(gdf), 'segment')}, {count(len(result), 'cell')}",
-    )
-    return result

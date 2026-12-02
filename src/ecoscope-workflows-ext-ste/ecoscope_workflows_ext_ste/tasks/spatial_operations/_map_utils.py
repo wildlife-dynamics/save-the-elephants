@@ -1,8 +1,6 @@
 import math
-import geopandas as gpd
 from pydantic import Field
 from dataclasses import replace
-from shapely.geometry import box
 from wt_registry import register
 from typing import Union, Optional, Annotated, List
 from ecoscope.platform.tasks.results._pydeck import (
@@ -71,76 +69,6 @@ def combine_deckgl_map_layers(
         + (f" ({len(text)} text on top)" if text else ""),
     )
     return result
-
-
-@register()
-def envelope_gdf(
-    gdf: Annotated[
-        AnyGeoDataFrame,
-        Field(description="Input GeoDataFrame to create envelope from"),
-    ],
-    expansion_factor: Annotated[
-        float,
-        AdvancedField(
-            default=1.50,
-            description="Factor to expand the bounding box (e.g., 1.2 = 20% larger)",
-        ),
-    ] = 1.50,
-) -> Annotated[
-    AnyGeoDataFrame,
-    Field(description="GeoDataFrame containing the expanded envelope/bounding box"),
-]:
-    """
-    Create an expanded envelope (bounding box) around all geometries in a GeoDataFrame.
-
-    Args:
-        gdf: Input GeoDataFrame
-        expansion_factor: Multiplier for expanding the bounding box (> 0)
-            - 1.0 = no expansion
-            - 1.2 = 20% larger
-            - 0.8 = 20% smaller
-
-    Returns:
-        GeoDataFrame with a single polygon representing the expanded envelope, or an
-        empty GeoDataFrame when no feature has a geometry (so downstream steps skip).
-    """
-    if expansion_factor <= 0:
-        raise ValueError("expansion_factor must be greater than 0")
-
-    union = gdf.union_all()
-    if union is None or union.is_empty:
-        log(
-            "maps",
-            "map extent: no geometries to bound, so the maps for this group are skipped",
-        )
-        return gpd.GeoDataFrame({"geometry": []}, geometry="geometry", crs=gdf.crs)
-
-    envelope = union.envelope
-    minx, miny, maxx, maxy = envelope.bounds
-
-    center_x = (minx + maxx) / 2
-    center_y = (miny + maxy) / 2
-
-    width = maxx - minx
-    height = maxy - miny
-
-    new_width = width * expansion_factor
-    new_height = height * expansion_factor
-
-    new_minx = center_x - new_width / 2
-    new_maxx = center_x + new_width / 2
-    new_miny = center_y - new_height / 2
-    new_maxy = center_y + new_height / 2
-
-    expanded_envelope = box(new_minx, new_miny, new_maxx, new_maxy)
-    envelope_gdf = gpd.GeoDataFrame({"geometry": [expanded_envelope]}, crs=gdf.crs)
-
-    log(
-        "maps",
-        f"map extent: {count(len(gdf), 'feature')}, bounds x{expansion_factor:g} = "
-        f"({new_minx:.4f}, {new_miny:.4f}) to ({new_maxx:.4f}, {new_maxy:.4f})",
-    )
-    return envelope_gdf
 
 
 def _zoom_from_bbox(

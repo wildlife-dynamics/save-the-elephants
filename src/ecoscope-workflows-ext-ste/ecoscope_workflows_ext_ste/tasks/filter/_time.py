@@ -145,40 +145,6 @@ def previous_period(
     return result
 
 
-@register()
-def get_duration(
-    time_range: TimeRange,
-    time_unit: Literal["seconds", "minutes", "hours", "days", "weeks", "months", "years"] = "months",
-) -> float:
-    since, until = time_range.since, time_range.until
-    # Fixed-length units
-    if time_unit in _SECONDS_PER_UNIT:
-        result = (until - since).total_seconds() / _SECONDS_PER_UNIT[time_unit]
-        log(
-            "setup",
-            f"duration: {_period_text(since, until)} is {result:.2f} {time_unit}",
-        )
-        return result
-
-    # Calendar units: whole units exact; partial unit measured against its real length.
-    if time_unit in ("months", "years"):
-        step = 12 if time_unit == "years" else 1
-        rd = relativedelta(until, since)
-        whole = rd.years * 12 + rd.months
-        anchor = since + relativedelta(months=whole)
-        next_anchor = since + relativedelta(months=whole + step)
-        unit_len = (next_anchor - anchor).total_seconds()
-        fraction = (until - anchor).total_seconds() / unit_len if unit_len else 0.0
-        result = whole / step + fraction
-        log(
-            "setup",
-            f"duration: {_period_text(since, until)} is {result:.2f} {time_unit}",
-        )
-        return result
-
-    raise ValueError(f"`get_duration`: invalid time_unit {time_unit!r}")
-
-
 _PRESET_OFFSETS: dict[str, relativedelta] = {
     "1 month back": relativedelta(months=1),
     "3 months back": relativedelta(months=3),

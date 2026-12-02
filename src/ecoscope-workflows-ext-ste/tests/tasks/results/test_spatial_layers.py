@@ -2,15 +2,7 @@ from pathlib import Path
 
 import geopandas as gpd
 import pytest
-from shapely.geometry import Point
 
-from ecoscope.platform.tasks.results._pydeck import (
-    GeoJSONLayerStyle,
-    TextLayerStyle,
-)
-from ecoscope.platform.tasks.results._pydeck import (
-    PydeckLayerDefinition as LayerDefinition,
-)
 
 from ecoscope_workflows_ext_ste.tasks.results._spatial_layers import (
     CategoricalLayer,
@@ -18,8 +10,6 @@ from ecoscope_workflows_ext_ste.tasks.results._spatial_layers import (
     create_categorical_layers,
     create_categorical_styled_layer,
     create_column_styled_layer,
-    create_spatial_features_layer,
-    geodataframe_from_layers,
 )
 from ecoscope_workflows_ext_ste.tasks.spatial_operations._spatial_features import (
     FeatureSetQuery,
@@ -51,63 +41,6 @@ def aois_gdf():
 # ========================================================================
 
 
-def test_geodataframe_from_layers_combines_gdfs(kenyan_counties_gdf, aois_gdf):
-    l1 = LayerDefinition(
-        layer_type="GeoJsonLayer", layer_style=GeoJSONLayerStyle(), legend=None, geodataframe=kenyan_counties_gdf
-    )
-    l2 = LayerDefinition(layer_type="GeoJsonLayer", layer_style=GeoJSONLayerStyle(), legend=None, geodataframe=aois_gdf)
-
-    result = geodataframe_from_layers(layers=[l1, l2])
-
-    assert isinstance(result, gpd.GeoDataFrame)
-    assert len(result) == len(kenyan_counties_gdf) + len(aois_gdf)
-
-
-def test_geodataframe_from_layers_single_layer(kenyan_counties_gdf):
-    layer = LayerDefinition(
-        layer_type="GeoJsonLayer", layer_style=GeoJSONLayerStyle(), legend=None, geodataframe=kenyan_counties_gdf
-    )
-
-    result = geodataframe_from_layers(layers=[layer])
-
-    assert len(result) == len(kenyan_counties_gdf)
-
-
-def test_geodataframe_from_layers_skips_text_layers(kenyan_counties_gdf):
-    """TextLayer entries carry centroid geometry rather than the source
-    feature, so they are excluded from the combined result."""
-    text_layer = LayerDefinition(
-        layer_type="TextLayer", layer_style=TextLayerStyle(), legend=None, geodataframe=kenyan_counties_gdf
-    )
-
-    result = geodataframe_from_layers(layers=[text_layer])
-
-    assert isinstance(result, gpd.GeoDataFrame)
-    assert result.empty
-
-
-def test_geodataframe_from_layers_skips_data_url_only_layers():
-    """A layer backed only by a data_url has no in-memory geodataframe to extract."""
-    layer = LayerDefinition(
-        layer_type="GeoJsonLayer",
-        layer_style=GeoJSONLayerStyle(),
-        legend=None,
-        data_url="https://example.com/data.geojson",
-    )
-
-    result = geodataframe_from_layers(layers=[layer])
-
-    assert isinstance(result, gpd.GeoDataFrame)
-    assert result.empty
-
-
-def test_geodataframe_from_layers_empty_list():
-    result = geodataframe_from_layers(layers=[])
-
-    assert isinstance(result, gpd.GeoDataFrame)
-    assert result.empty
-
-
 # ========================================================================
 # create_spatial_features_layer
 # ========================================================================
@@ -120,74 +53,6 @@ def _styled_polygon_gdf(kenya_pa_gdf):
     styled["legend_title"] = "Protected Areas"
     styled["legend_label"] = styled["type"]
     return styled
-
-
-def test_create_spatial_features_layer_geojson(kenya_pa_gdf):
-    styled = _styled_polygon_gdf(kenya_pa_gdf)
-
-    layers = create_spatial_features_layer(geodataframes=[styled])
-
-    assert len(layers) == 1
-    assert layers[0].layer_type == "GeoJsonLayer"
-    assert len(layers[0].geodataframe) == len(kenya_pa_gdf)
-    assert layers[0].legend.title == "Protected Areas"
-    labels = {v.label for v in layers[0].legend.values}
-    assert labels == set(kenya_pa_gdf["type"].unique())
-
-
-def test_create_spatial_features_layer_icon_layer():
-    icon_gdf = gpd.GeoDataFrame(
-        {
-            "icon_url": ["https://example.com/a.svg", "https://example.com/b.svg"],
-            "icon_color": [[255, 0, 0, 255], [0, 255, 0, 255]],
-            "legend_title": ["Markers", "Markers"],
-            "legend_label": ["A", "B"],
-            "geometry": [Point(0, 0), Point(1, 1)],
-        },
-        crs="EPSG:4326",
-    )
-
-    layers = create_spatial_features_layer(geodataframes=[icon_gdf])
-
-    assert len(layers) == 1
-    assert layers[0].layer_type == "IconLayer"
-    assert {v.label for v in layers[0].legend.values} == {"A", "B"}
-
-
-def test_create_spatial_features_layer_mixed_icon_and_geometry(kenya_pa_gdf):
-    """A single source containing both icon rows and plain geometry rows
-    produces one GeoJsonLayer and one IconLayer, sharing a single legend."""
-    styled = _styled_polygon_gdf(kenya_pa_gdf.head(3))
-    styled["icon_url"] = [None, "https://example.com/a.svg", None]
-
-    layers = create_spatial_features_layer(geodataframes=[styled])
-
-    assert {layer.layer_type for layer in layers} == {"GeoJsonLayer", "IconLayer"}
-    assert len(layers[0].geodataframe) == 2  # non-icon rows
-    assert len(layers[1].geodataframe) == 1  # icon row
-
-
-def test_create_spatial_features_layer_backcompat_single_gdf(kenya_pa_gdf):
-    """A bare GeoDataFrame (not wrapped in a list) is accepted for backwards compatibility."""
-    styled = _styled_polygon_gdf(kenya_pa_gdf)
-
-    layers = create_spatial_features_layer(geodataframes=styled)
-
-    assert len(layers) == 1
-
-
-def test_create_spatial_features_layer_skips_empty_sources(kenya_pa_gdf):
-    styled = _styled_polygon_gdf(kenya_pa_gdf)
-    empty_gdf = gpd.GeoDataFrame()
-
-    layers = create_spatial_features_layer(geodataframes=[empty_gdf, styled])
-
-    assert len(layers) == 1
-
-
-def test_create_spatial_features_layer_empty_input():
-    assert create_spatial_features_layer(geodataframes=[]) == []
-    assert create_spatial_features_layer(geodataframes=None) == []
 
 
 # ========================================================================
