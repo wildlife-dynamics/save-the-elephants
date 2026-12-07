@@ -29,7 +29,7 @@ requirements:
     - wt-task >=0.2.0,<0.4.0
     - ecoscope-platform >=2.40.0,<3.0.0
     - ecoscope
-    - ecoscope-workflows-ext-custom >=0.2.2,<0.3.0
+    - ecoscope-workflows-ext-custom >=0.2.2,<0.4.0
     - geopandas
     - shapely
     - python-igraph
