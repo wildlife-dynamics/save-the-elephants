@@ -1,5 +1,6 @@
 from typing import cast
 import geopandas as gpd
+import pandas as pd
 from wt_registry import register
 from ecoscope.platform.annotations import AnyGeoDataFrame
 from .._log import count, log
@@ -25,12 +26,14 @@ def compute_minimum_convex_polygon(
 
     Returns:
         Single-row GeoDataFrame with the MCP polygon (in the input CRS),
-        plus `area_m2` and `area_km2` columns.
+        plus `area_m2` and `area_km2` columns. When the geometries cannot
+        form a polygon (fewer than 3 unique vertices, or all vertices on one
+        line) the result has the same columns and no rows, so a workflow
+        skips the steps after it for that group instead of failing the run.
 
     Raises:
-        ValueError: If `gdf` is empty, has no geometry column, has no CRS,
-            contains no valid geometries, or has fewer than 3 unique vertices
-            across all geometries.
+        ValueError: If `gdf` is empty, has no geometry column, has no CRS or
+            contains no valid geometries.
     """
     if gdf.crs is None:
         raise ValueError("Input GeoDataFrame has no CRS set. Please assign a CRS before computing the MCP.")
@@ -49,11 +52,13 @@ def compute_minimum_convex_polygon(
     for geom in getattr(unioned, "geoms", [unioned]):
         coords.update(geom.exterior.coords if geom.geom_type == "Polygon" else geom.coords)
     if len(coords) < 3:
-        raise ValueError(f"MCP requires at least 3 unique points; got {len(coords)}.")
+        log("ranges", f"MCP: skipped, needs at least 3 unique points and got {len(coords)}")
+        return _no_polygon(original_crs)
 
     convex_hull = unioned.convex_hull
     if convex_hull.geom_type != "Polygon":
-        raise ValueError("MCP requires at least 3 non-collinear points; " f"got a {convex_hull.geom_type}.")
+        log("ranges", f"MCP: skipped, the {len(coords):,} points are on one line and enclose no area")
+        return _no_polygon(original_crs)
 
     area_m2 = float(convex_hull.area)
     hull_in_original_crs = gpd.GeoSeries([convex_hull], crs=planar_crs).to_crs(original_crs).iloc[0]
@@ -72,3 +77,13 @@ def compute_minimum_convex_polygon(
         f"({len(coords):,} points, area measured in {planar_crs})",
     )
     return cast(AnyGeoDataFrame, result_gdf)
+
+
+def _no_polygon(crs) -> AnyGeoDataFrame:
+    """The MCP result for geometries that enclose no area: the usual columns, no rows."""
+    empty = gpd.GeoDataFrame(
+        {"area_m2": pd.Series(dtype="float64"), "area_km2": pd.Series(dtype="float64")},
+        geometry=gpd.GeoSeries([], crs=crs),
+        crs=crs,
+    )
+    return cast(AnyGeoDataFrame, empty)
